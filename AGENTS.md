@@ -23,7 +23,7 @@ Use Go's `testing` package, `httptest` for crawler and Telegram API behavior, an
 
 ## GitHub Actions Operations
 
-Keep workflows under `.github/workflows/`. Run jobs on GitHub-hosted `ubuntu-latest`, not self-hosted lab runners. Target times are KST: weekly crawl Monday 06:00, 10:00, 12:00, and 15:00, and daily send 07:00. Because GitHub cron is UTC-only, use `55 20 * * 0`, `55 0 * * 1`, `55 2 * * 1`, and `55 5 * * 1` for the crawl and `55 21 * * *` for delivery, then wait in-job until the matching KST time. The crawl commits/pushes `data/menus.json` only when menu days change. Use `permissions: contents: write`, a bot commit identity, and `workflow_dispatch` for manual recovery.
+Keep workflows under `.github/workflows/`. Run jobs on GitHub-hosted `ubuntu-latest`, not self-hosted lab runners. The crawl reaches the dorm site through a Surfshark VPN proxy container (`gluetun`) on a Korean server, because the site refuses the menu table outside Korea. Target times are KST: weekly crawl Monday 06:00, 10:00, 12:00, and 15:00, and daily send 07:00. Because GitHub cron is UTC-only, use `55 20 * * 0`, `55 0 * * 1`, `55 2 * * 1`, and `55 5 * * 1` for the crawl and `55 21 * * *` for delivery, then wait in-job until the matching KST time. The crawl commits/pushes `data/menus.json` only when menu days change. Use `permissions: contents: write`, a bot commit identity, and `workflow_dispatch` for manual recovery.
 
 ## Commit & Pull Request Guidelines
 
@@ -33,4 +33,4 @@ Pull requests should include changed behavior, test results such as `go test ./.
 
 ## Security & Configuration Tips
 
-Never commit Telegram tokens, chat IDs, cookies, or production `.env` files. Store production values in GitHub Actions secrets, and document required variables in `.env.example`, including `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and `MENU_JSON_PATH`.
+Never commit Telegram tokens, chat IDs, cookies, Surfshark credentials, or production `.env` files. Store production values in GitHub Actions secrets, and document required variables in `.env.example`, including `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and `MENU_JSON_PATH`.

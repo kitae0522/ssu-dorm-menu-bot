@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -197,5 +198,37 @@ func TestRunNotifySendsCrawlSuccess(t *testing.T) {
 	}
 	if !strings.Contains(*sent, "✅ 식단 크롤링 완료") {
 		t.Fatalf("message %q is missing the crawl success title", *sent)
+	}
+}
+
+func TestRunNotifySendsCrawlFailure(t *testing.T) {
+	body, err := os.ReadFile("../../testdata/maintenance_page.html")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	menuServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=euc-kr")
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(menuServer.Close)
+	telegramServer, sent := telegramRecorder(t, http.StatusOK)
+
+	args := []string{
+		"-output", filepath.Join(t.TempDir(), "menus.json"),
+		"-url", menuServer.URL,
+		"-telegram-base-url", telegramServer.URL,
+		"-notify",
+	}
+	err = run(args, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "hosting maintenance page") {
+		t.Fatalf("run error = %v, want the maintenance page error", err)
+	}
+	for _, want := range []string{
+		"❌ 식단 크롤링 실패",
+		"🧾 reason: dorm site served its hosting maintenance page",
+	} {
+		if !strings.Contains(*sent, want) {
+			t.Errorf("message %q is missing %q", *sent, want)
+		}
 	}
 }

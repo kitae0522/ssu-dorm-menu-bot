@@ -49,21 +49,42 @@ jobs:
         run: go build -o "${RUNNER_TEMP}/crawl-weekly" ./cmd/crawl-weekly
 
       # Starting the VPN before the scheduled wait keeps the crawl at its KST time.
-      # A failed start is left for the next step to report, so the Telegram notice is still sent.
+      # Most Surfshark Korean endpoints answer the dorm site with its maintenance page or
+      # do not connect, so pin the endpoints measured to serve the menu table.
       - name: Start VPN proxy
-        continue-on-error: true
         env:
           OPENVPN_USER: ${{ secrets.SURFSHARK_OPENVPN_USER }}
           OPENVPN_PASSWORD: ${{ secrets.SURFSHARK_OPENVPN_PASSWORD }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          docker run -d --name gluetun \
-            --cap-add=NET_ADMIN --device /dev/net/tun \
-            --publish 127.0.0.1:8888:8888 \
-            --env VPN_SERVICE_PROVIDER=surfshark \
-            --env SERVER_COUNTRIES="South Korea" \
-            --env HTTPPROXY=on \
-            --env OPENVPN_USER --env OPENVPN_PASSWORD \
-            "${GLUETUN_IMAGE}"
+          for endpoint in 61.97.243.107 61.97.243.118 61.97.244.82; do
+            docker rm -f gluetun >/dev/null 2>&1 || true
+            if ! docker run -d --name gluetun \
+              --cap-add=NET_ADMIN --device /dev/net/tun \
+              --publish 127.0.0.1:8888:8888 \
+              --env VPN_SERVICE_PROVIDER=surfshark \
+              --env SERVER_COUNTRIES="South Korea" \
+              --env OPENVPN_ENDPOINT_IP="${endpoint}" \
+              --env HTTPPROXY=on \
+              --env OPENVPN_USER --env OPENVPN_PASSWORD \
+              "${GLUETUN_IMAGE}"; then
+              break
+            fi
+            for _ in $(seq 1 25); do
+              if [[ "$(docker inspect --format '{{.State.Health.Status}}' gluetun 2>/dev/null)" == healthy ]]; then
+                echo "VPN proxy connected through ${endpoint}"
+                exit 0
+              fi
+              sleep 3
+            done
+            echo "${endpoint} did not connect"
+          done
+
+          docker logs --tail 40 gluetun 2>&1 || true
+          "${RUNNER_TEMP}/crawl-weekly" -notify-failure "no Surfshark endpoint connected: ${RUN_URL}" || true
+          exit 1
 
       - name: Wait until scheduled KST time
         if: github.event_name == 'schedule'

@@ -72,6 +72,8 @@ To generate the Surfshark credentials, sign in to your Surfshark account, open V
 
 The dorm site serves the menu table only to Korean IPs, and GitHub-hosted runners sit outside Korea. The crawl workflow therefore starts a `gluetun` container that connects to Surfshark over OpenVPN on a South Korean server and exposes an HTTP proxy on `127.0.0.1:8888`. The crawler reads `HTTPS_PROXY` and sends the dorm request through that proxy. `NO_PROXY=api.telegram.org` keeps Telegram notifications on the runner's own line, so a failure notice still goes out when the VPN is down.
 
+Surfshark's Korean endpoints do not all answer the same way. On 2026-12-07, `61.97.243.107`, `61.97.243.118`, and `61.97.244.82` served the menu table, the `84.233.167.x` endpoints served the maintenance page, and the `93.152.212.x` endpoints did not complete the OpenVPN handshake. The workflow tries the three working endpoints in order, so one dead endpoint does not stop the crawl.
+
 If the VPN container is not running, exits, or does not become healthy within 180 seconds, the workflow sends a Telegram failure message that links to the run log.
 
 To crawl from a machine outside Korea, start the container that the `Start VPN proxy` step in `.github/workflows/crawl-weekly.yml` runs, then set `HTTPS_PROXY` to its proxy address.

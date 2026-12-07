@@ -72,9 +72,9 @@ To generate the Surfshark credentials, sign in to your Surfshark account, open V
 
 The dorm site serves the menu table only to Korean IPs, and GitHub-hosted runners sit outside Korea. The crawl workflow therefore starts a `gluetun` container that connects to Surfshark over OpenVPN on a South Korean server and exposes an HTTP proxy on `127.0.0.1:8888`. The crawler reads `HTTPS_PROXY` and sends the dorm request through that proxy. `NO_PROXY=api.telegram.org` keeps Telegram notifications on the runner's own line, so a failure notice still goes out when the VPN is down.
 
-Surfshark's Korean endpoints do not all answer the same way. On 2026-12-07, `61.97.243.107`, `61.97.243.118`, and `61.97.244.82` served the menu table, the `84.233.167.x` endpoints served the maintenance page, and the `93.152.212.x` endpoints did not complete the OpenVPN handshake. The workflow tries the three working endpoints in order, so one dead endpoint does not stop the crawl.
+Surfshark's Korean endpoints do not all answer the same way. In a measurement on 2026-12-08 (KST), 3 of 12 endpoints served the menu table (`61.97.243.107`, `61.97.243.118`, `61.97.244.82`), 5 served the maintenance page (the `84.233.167.x` group), and 4 did not complete the OpenVPN handshake (the `93.152.212.x` group). The workflow tries the three working endpoints in order, so one dead endpoint does not stop the crawl.
 
-If the VPN container is not running, exits, or does not become healthy within 180 seconds, the workflow sends a Telegram failure message that links to the run log.
+The `Start VPN proxy` step tries each endpoint for up to 75 seconds and skips an endpoint whose container stops. If none connects, it sends a Telegram failure message with the run link. `Wait for VPN proxy` runs right before the crawl and gives a dropped tunnel up to 180 seconds to reconnect before it sends a failure message with the run link as well.
 
 To crawl from a machine outside Korea, start the container that the `Start VPN proxy` step in `.github/workflows/crawl-weekly.yml` runs, then set `HTTPS_PROXY` to its proxy address.
 

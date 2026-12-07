@@ -22,8 +22,8 @@ var datePattern = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})\s*\(([^)]+)\)`)
 
 // ErrSourceBlocked reports that the board answered with the hosting provider's
 // maintenance page instead of the menu table. The board serves that page to
-// datacenter IPs, so GitHub-hosted runners receive it while Korean residential
-// lines still get the real table.
+// IPs outside Korea, so GitHub-hosted runners receive it while Korean lines
+// still get the real table.
 var ErrSourceBlocked = errors.New("dorm site served its hosting maintenance page instead of the menu board")
 
 // maintenanceMarkers identify the hosting provider's placeholder page. The image

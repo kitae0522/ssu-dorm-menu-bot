@@ -19,9 +19,18 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  # qmcgaw/gluetun v3.41.3, pinned by digest because the container reads VPN credentials.
+  GLUETUN_IMAGE: qmcgaw/gluetun@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
+  # The dorm site refuses the menu table outside Korea, so the crawler reaches
+  # it through the Surfshark VPN container's HTTP proxy.
+  VPN_PROXY: http://127.0.0.1:8888
+
 jobs:
   crawl:
     runs-on: ubuntu-latest
+    # The Surfshark credentials are secrets of the surfshark environment, so the job names it.
+    environment: surfshark
     timeout-minutes: 20
     defaults:
       run:
@@ -35,6 +44,47 @@ jobs:
 
       - name: Test
         run: go test ./...
+
+      - name: Build crawler
+        run: go build -o "${RUNNER_TEMP}/crawl-weekly" ./cmd/crawl-weekly
+
+      # Starting the VPN before the scheduled wait keeps the crawl at its KST time.
+      # Most Surfshark Korean endpoints answer the dorm site with its maintenance page or
+      # do not connect, so pin the endpoints measured to serve the menu table.
+      - name: Start VPN proxy
+        env:
+          OPENVPN_USER: ${{ secrets.SURFSHARK_OPENVPN_USER }}
+          OPENVPN_PASSWORD: ${{ secrets.SURFSHARK_OPENVPN_PASSWORD }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          for endpoint in 61.97.243.107 61.97.243.118 61.97.244.82; do
+            docker rm -f gluetun >/dev/null 2>&1 || true
+            if ! docker run -d --name gluetun \
+              --cap-add=NET_ADMIN --device /dev/net/tun \
+              --publish 127.0.0.1:8888:8888 \
+              --env VPN_SERVICE_PROVIDER=surfshark \
+              --env SERVER_COUNTRIES="South Korea" \
+              --env OPENVPN_ENDPOINT_IP="${endpoint}" \
+              --env HTTPPROXY=on \
+              --env OPENVPN_USER --env OPENVPN_PASSWORD \
+              "${GLUETUN_IMAGE}"; then
+              break
+            fi
+            for _ in $(seq 1 25); do
+              if [[ "$(docker inspect --format '{{.State.Health.Status}}' gluetun 2>/dev/null)" == healthy ]]; then
+                echo "VPN proxy connected through ${endpoint}"
+                exit 0
+              fi
+              sleep 3
+            done
+            echo "${endpoint} did not connect"
+          done
+
+          docker logs --tail 40 gluetun 2>&1 || true
+          "${RUNNER_TEMP}/crawl-weekly" -notify-failure "no Surfshark endpoint connected: ${RUN_URL}" || true
+          exit 1
 
       - name: Wait until scheduled KST time
         if: github.event_name == 'schedule'
@@ -50,12 +100,44 @@ jobs:
               ;;
           esac
 
-      - name: Crawl weekly menu
+      - name: Wait for VPN proxy
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # OpenVPN waits 60s on a server that does not answer before trying the next one,
+          # so 180s covers two such attempts.
+          deadline=180
+          while true; do
+            if [[ "$(docker inspect --format '{{.State.Running}}' gluetun 2>/dev/null)" != true ]]; then
+              status="not running"
+              break
+            fi
+            status="$(docker inspect --format '{{.State.Health.Status}}' gluetun)"
+            if [[ "${status}" == healthy ]]; then
+              exit 0
+            fi
+            if (( SECONDS >= deadline )); then
+              break
+            fi
+            sleep 3
+          done
+
+          docker logs --tail 40 gluetun 2>&1 || true
+          "${RUNNER_TEMP}/crawl-weekly" -notify-failure "Surfshark VPN proxy is ${status} after ${SECONDS}s: ${RUN_URL}" || true
+          exit 1
+
+      - name: Crawl weekly menu
+        env:
+          HTTPS_PROXY: ${{ env.VPN_PROXY }}
+          # Telegram stays off the VPN so failure notices still go out when the VPN is down.
+          NO_PROXY: api.telegram.org
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           MENU_JSON_PATH: data/menus.json
-        run: go run ./cmd/crawl-weekly -notify
+        run: |
+          "${RUNNER_TEMP}/crawl-weekly" -notify
 
       - name: Commit updated menu JSON
         run: |

@@ -29,6 +29,8 @@ env:
 jobs:
   crawl:
     runs-on: ubuntu-latest
+    # The Surfshark credentials are secrets of the surfshark environment, so the job names it.
+    environment: surfshark
     timeout-minutes: 20
     defaults:
       run:

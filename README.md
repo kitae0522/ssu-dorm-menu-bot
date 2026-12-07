@@ -61,6 +61,9 @@ Set these repository secrets before enabling the workflows:
 
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID`
+
+Set these secrets in the `surfshark` environment (Settings > Environments > surfshark). The crawl job names that environment, so only that job can read them:
+
 - `SURFSHARK_OPENVPN_USER` and `SURFSHARK_OPENVPN_PASSWORD`, the Surfshark manual-setup credentials for the crawl workflow's VPN container
 
 To generate the Surfshark credentials, sign in to your Surfshark account, open VPN > Manual setup, choose OpenVPN, and select Generate credentials. They are service credentials, not the account email and password.

@@ -73,9 +73,17 @@ jobs:
               break
             fi
             for _ in $(seq 1 25); do
-              if [[ "$(docker inspect --format '{{.State.Health.Status}}' gluetun 2>/dev/null)" == healthy ]]; then
+              if ! state="$(docker inspect --format '{{.State.Running}} {{.State.Health.Status}}' gluetun 2>/dev/null)"; then
+                echo "VPN container not found"
+                break
+              fi
+              if [[ "${state}" == "true healthy" ]]; then
                 echo "VPN proxy connected through ${endpoint}"
                 exit 0
+              fi
+              if [[ "${state}" != true* ]]; then
+                echo "VPN container stopped"
+                break
               fi
               sleep 3
             done
@@ -106,8 +114,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # OpenVPN waits 60s on a server that does not answer before trying the next one,
-          # so 180s covers two such attempts.
+          # The tunnel has been up since the start step, so 180s only has to cover a reconnect.
           deadline=180
           while true; do
             if [[ "$(docker inspect --format '{{.State.Running}}' gluetun 2>/dev/null)" != true ]]; then

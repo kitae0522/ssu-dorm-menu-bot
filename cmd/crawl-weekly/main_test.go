@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -115,5 +116,86 @@ func TestRunWritesWhenMenuChanges(t *testing.T) {
 	}
 	if _, err := time.Parse(time.RFC3339, got.FetchedAt); err != nil {
 		t.Fatalf("fetched_at %q is not RFC3339: %v", got.FetchedAt, err)
+	}
+}
+
+func telegramRecorder(t *testing.T, statusCode int) (*httptest.Server, *string) {
+	t.Helper()
+
+	sent := new(string)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("ParseForm: %v", err)
+		}
+		*sent = r.FormValue("text")
+		if statusCode != http.StatusOK {
+			w.WriteHeader(statusCode)
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("TELEGRAM_BOT_TOKEN", "token")
+	t.Setenv("TELEGRAM_CHAT_ID", "chat")
+
+	return server, sent
+}
+
+func TestRunNotifyFailureSendsReasonWithoutCrawling(t *testing.T) {
+	menuServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("notify-failure must not crawl the menu page")
+	}))
+	t.Cleanup(menuServer.Close)
+	telegramServer, sent := telegramRecorder(t, http.StatusOK)
+
+	args := []string{
+		"-url", menuServer.URL,
+		"-telegram-base-url", telegramServer.URL,
+		"-notify-failure", "Surfshark VPN proxy is unhealthy after 180s",
+	}
+	if err := run(args, io.Discard); err != nil {
+		t.Fatalf("run returned error: %v", err)
+	}
+
+	for _, want := range []string{
+		"❌ 식단 크롤링 실패",
+		"🌐 source: https://ssudorm.ssu.ac.kr/",
+		"🧾 reason: Surfshark VPN proxy is unhealthy after 180s",
+	} {
+		if !strings.Contains(*sent, want) {
+			t.Errorf("message %q is missing %q", *sent, want)
+		}
+	}
+}
+
+func TestRunNotifyFailureReturnsTelegramError(t *testing.T) {
+	telegramServer, _ := telegramRecorder(t, http.StatusInternalServerError)
+
+	args := []string{"-telegram-base-url", telegramServer.URL, "-notify-failure", "Surfshark VPN proxy is not running"}
+	err := run(args, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "status 500 Internal Server Error") {
+		t.Fatalf("run error = %v, want a Telegram status 500 error", err)
+	}
+}
+
+func TestRunNotifySendsCrawlSuccess(t *testing.T) {
+	menuServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(sampleMenuPage))
+	}))
+	t.Cleanup(menuServer.Close)
+	telegramServer, sent := telegramRecorder(t, http.StatusOK)
+
+	args := []string{
+		"-output", filepath.Join(t.TempDir(), "menus.json"),
+		"-url", menuServer.URL,
+		"-telegram-base-url", telegramServer.URL,
+		"-notify",
+	}
+	if err := run(args, io.Discard); err != nil {
+		t.Fatalf("run returned error: %v", err)
+	}
+	if !strings.Contains(*sent, "✅ 식단 크롤링 완료") {
+		t.Fatalf("message %q is missing the crawl success title", *sent)
 	}
 }
